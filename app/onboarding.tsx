@@ -116,7 +116,7 @@ export default function OnboardingScreen() {
         {/* Get Started Button */}
         <TouchableOpacity
           className="flex-row items-center justify-center bg-primary rounded-2xl py-4.25 mb-6"
-          onPress={() => router.push("/auth" as never)}
+          onPress={() => router.push("/auth/sign-up" as never)}
           activeOpacity={0.85}
         >
           <Text
