@@ -1,0 +1,233 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css";
+
+@import "nativewind/theme";
+
+/* ─────────────────────────────────────────────
+   Design Tokens — Lingua Design System
+   ───────────────────────────────────────────── */
+
+@theme {
+  /* ── Font Family ── */
+  --font-poppins: "Poppins-Regular", "Poppins", sans-serif;
+
+  /* ── Brand / Primary Colors ── */
+  --color-primary: #6c4ef5;
+  --color-primary-deep: #5b3bf6;
+  --color-blue: #4d8bff;
+  --color-green: #21c16b;
+
+  /* ── Semantic Colors ── */
+  --color-success: #21c16b;
+  --color-warning: #ffc800;
+  --color-streak: #ff8a00;
+  --color-error: #ff4d4f;
+  --color-info: #4d8bff;
+
+  /* ── Neutral Colors ── */
+  --color-text-primary: #0d132b;
+  --color-text-secondary: #6b7280;
+  --color-border: #e5e7eb;
+  --color-surface: #f6f7fb;
+  --color-background: #ffffff;
+
+  /* ── Font Sizes ── */
+  --text-h1: 32px;
+  --text-h2: 24px;
+  --text-h3: 20px;
+  --text-h4: 16px;
+  --text-body-lg: 16px;
+  --text-body-md: 14px;
+  --text-body-sm: 13px;
+  --text-caption: 11px;
+
+  /* ── Line Heights ── */
+  --leading-h1: 1.2;
+  --leading-h2: 1.3;
+  --leading-h3: 1.3;
+  --leading-h4: 1.4;
+  --leading-body: 1.6;
+  --leading-caption: 1.4;
+
+  /* ── Border Radius ── */
+  --radius-card: 16px;
+  --radius-button: 12px;
+  --radius-pill: 999px;
+  --radius-badge: 8px;
+}
+
+/* ─────────────────────────────────────────────
+   Base — apply Poppins globally
+   ───────────────────────────────────────────── */
+
+@layer base {
+  * {
+    font-family: "Poppins-Regular", "Poppins", sans-serif;
+  }
+}
+
+/* ─────────────────────────────────────────────
+   Typography Utilities  (BEM-style)
+   ───────────────────────────────────────────── */
+
+@layer utilities {
+  /* Headings */
+  .text--h1 {
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #0d132b;
+    font-family: "Poppins-Bold", "Poppins", sans-serif;
+  }
+
+  .text--h2 {
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: #0d132b;
+    font-family: "Poppins-SemiBold", "Poppins", sans-serif;
+  }
+
+  .text--h3 {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: #0d132b;
+    font-family: "Poppins-SemiBold", "Poppins", sans-serif;
+  }
+
+  .text--h4 {
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: #0d132b;
+    font-family: "Poppins-Medium", "Poppins", sans-serif;
+  }
+
+  /* Body */
+  .text--body-lg {
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.6;
+    color: #0d132b;
+    font-family: "Poppins-Regular", "Poppins", sans-serif;
+  }
+
+  .text--body-md {
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.6;
+    color: #0d132b;
+    font-family: "Poppins-Regular", "Poppins", sans-serif;
+  }
+
+  .text--body-sm {
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.6;
+    color: #6b7280;
+    font-family: "Poppins-Regular", "Poppins", sans-serif;
+  }
+
+  .text--caption {
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.4;
+    color: #6b7280;
+    font-family: "Poppins-Regular", "Poppins", sans-serif;
+  }
+
+  /* ── Card Utilities ── */
+  .card {
+    background-color: #ffffff;
+    border-radius: 16px;
+    padding: 16px;
+    border-width: 1px;
+    border-color: #e5e7eb;
+  }
+
+  .card--surface {
+    background-color: #f6f7fb;
+    border-radius: 16px;
+    padding: 16px;
+  }
+
+  /* ── Button Utilities ── */
+  .btn--primary {
+    background-color: #6c4ef5;
+    border-radius: 12px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    padding-left: 24px;
+    padding-right: 24px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .btn--primary__label {
+    color: #ffffff;
+    font-size: 16px;
+    font-weight: 600;
+    font-family: "Poppins-SemiBold", "Poppins", sans-serif;
+  }
+
+  .btn--secondary {
+    background-color: #ffffff;
+    border-radius: 12px;
+    border-width: 1.5px;
+    border-color: #6c4ef5;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    padding-left: 24px;
+    padding-right: 24px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .btn--secondary__label {
+    color: #6c4ef5;
+    font-size: 16px;
+    font-weight: 600;
+    font-family: "Poppins-SemiBold", "Poppins", sans-serif;
+  }
+
+  /* ── Badge / Pill Utilities ── */
+  .badge--success {
+    background-color: #dcfce7;
+    border-radius: 999px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .badge--warning {
+    background-color: #fef9c3;
+    border-radius: 999px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .badge--error {
+    background-color: #fee2e2;
+    border-radius: 999px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  /* ── Screen / Layout Utilities ── */
+  .screen {
+    flex: 1;
+    background-color: #ffffff;
+  }
+
+  .screen--surface {
+    flex: 1;
+    background-color: #f6f7fb;
+  }
+}
