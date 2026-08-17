@@ -9,12 +9,14 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useState, useRef } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { images } from "@/constants/images";
+import { useSignIn, useOAuth } from "@clerk/expo";
 
 const inputShadow = {
   shadowColor: "#000",
@@ -34,13 +36,67 @@ const socialButtonShadow = {
 
 export default function SignInScreen() {
   const router = useRouter();
+  const { signIn, errors, fetchStatus } = useSignIn();
+  const { startOAuthFlow: startGoogleOAuth } = useOAuth({ strategy: "oauth_google" });
+  const { startOAuthFlow: startFacebookOAuth } = useOAuth({ strategy: "oauth_facebook" });
+  const { startOAuthFlow: startAppleOAuth } = useOAuth({ strategy: "oauth_apple" });
+
   const [email, setEmail] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
+  const [otpError, setOtpError] = useState("");
   const otpRefs = useRef<(TextInput | null)[]>([]);
 
-  function handleSignIn() {
-    setShowModal(true);
+  const isLoading = fetchStatus === "fetching";
+
+  const globalError =
+    errors?.global?.[0]?.message ??
+    errors?.fields?.identifier?.message ?? "";
+
+  async function handleSignIn() {
+    const { error } = await signIn.emailCode.sendCode({ emailAddress: email });
+    if (!error) {
+      setShowModal(true);
+    }
+  }
+
+  async function handleVerify(updatedOtp?: string[]) {
+    const code = (updatedOtp ?? otp).join("");
+    if (code.length < 6) return;
+    setOtpError("");
+    const { error } = await signIn.emailCode.verifyCode({ code });
+    if (error) {
+      setOtpError(error.message ?? "Invalid code. Please try again.");
+      setOtp(["", "", "", "", "", ""]);
+      otpRefs.current[0]?.focus();
+      return;
+    }
+    if (signIn.status === "complete") {
+      const { error: finalizeError } = await signIn.finalize();
+      if (finalizeError) {
+        setOtpError(finalizeError.message ?? "Something went wrong. Please try again.");
+        return;
+      }
+      setShowModal(false);
+    }
+  }
+
+  async function handleResend() {
+    await signIn.emailCode.sendCode({ emailAddress: email });
+    setOtp(["", "", "", "", "", ""]);
+    setOtpError("");
+    otpRefs.current[0]?.focus();
+  }
+
+  async function handleOAuth(provider: "google" | "facebook" | "apple") {
+    const startFlow =
+      provider === "google" ? startGoogleOAuth :
+      provider === "facebook" ? startFacebookOAuth :
+      startAppleOAuth;
+    const { createdSessionId, setActive } = await startFlow();
+    if (createdSessionId && setActive) {
+      await setActive({ session: createdSessionId });
+    }
   }
 
   function handleOtpChange(value: string, index: number) {
@@ -55,10 +111,9 @@ export default function SignInScreen() {
     }
 
     if (value && index === 5) {
-      const code = [...updated].join("");
+      const code = updated.join("");
       if (code.length === 6) {
-        setShowModal(false);
-        setTimeout(() => router.replace("/"), 300);
+        handleVerify(updated);
       }
     }
   }
@@ -133,18 +188,33 @@ export default function SignInScreen() {
           />
         </View>
 
+        {/* Error message */}
+        {!!globalError && (
+          <Text
+            className="text-body-sm text-red-500 mb-3 text-center"
+            style={{ fontFamily: "Poppins-Regular" }}
+          >
+            {globalError}
+          </Text>
+        )}
+
         {/* Sign In Button */}
         <TouchableOpacity
           className="bg-primary rounded-2xl py-4 items-center mb-5"
           onPress={handleSignIn}
           activeOpacity={0.85}
+          disabled={isLoading}
         >
-          <Text
-            className="text-base text-white"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            Sign In
-          </Text>
+          {isLoading ? (
+            <ActivityIndicator color="#ffffff" />
+          ) : (
+            <Text
+              className="text-base text-white"
+              style={{ fontFamily: "Poppins-SemiBold" }}
+            >
+              Sign In
+            </Text>
+          )}
         </TouchableOpacity>
 
         {/* Divider */}
@@ -165,6 +235,7 @@ export default function SignInScreen() {
             className="flex-row items-center bg-white border border-border rounded-2xl py-3.5 px-5"
             style={socialButtonShadow}
             activeOpacity={0.8}
+            onPress={() => handleOAuth("google")}
           >
             <Ionicons name="logo-google" size={20} color="#EA4335" style={{ marginRight: 12 }} />
             <Text
@@ -179,6 +250,7 @@ export default function SignInScreen() {
             className="flex-row items-center bg-white border border-border rounded-2xl py-3.5 px-5"
             style={socialButtonShadow}
             activeOpacity={0.8}
+            onPress={() => handleOAuth("facebook")}
           >
             <Ionicons name="logo-facebook" size={20} color="#1877F2" style={{ marginRight: 12 }} />
             <Text
@@ -193,6 +265,7 @@ export default function SignInScreen() {
             className="flex-row items-center bg-white border border-border rounded-2xl py-3.5 px-5"
             style={socialButtonShadow}
             activeOpacity={0.8}
+            onPress={() => handleOAuth("apple")}
           >
             <Ionicons name="logo-apple" size={20} color="#0d132b" style={{ marginRight: 12 }} />
             <Text
@@ -282,12 +355,29 @@ export default function SignInScreen() {
               ))}
             </View>
 
+            {!!otpError && (
+              <Text
+                className="text-body-sm text-red-500 text-center mb-3"
+                style={{ fontFamily: "Poppins-Regular" }}
+              >
+                {otpError}
+              </Text>
+            )}
+
+            {isLoading && (
+              <ActivityIndicator color="#6c4ef5" style={{ marginBottom: 12 }} />
+            )}
+
             <Text
               className="text-body-sm text-text-secondary text-center mb-5"
               style={{ fontFamily: "Poppins-Regular" }}
             >
               Didn&apos;t receive the code?{" "}
-              <Text className="text-primary" style={{ fontFamily: "Poppins-SemiBold" }}>
+              <Text
+                className="text-primary"
+                style={{ fontFamily: "Poppins-SemiBold" }}
+                onPress={handleResend}
+              >
                 Resend
               </Text>
             </Text>
