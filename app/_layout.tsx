@@ -1,7 +1,7 @@
 import "../global.css";
 
 import { ClerkProvider, useAuth, useUser } from "@clerk/expo";
-import { tokenCache } from "@clerk/expo/token-cache";
+import { tokenCache } from "@/lib/clerk-token-cache";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import {

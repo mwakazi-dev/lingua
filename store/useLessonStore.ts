@@ -1,9 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Platform } from "react-native";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 const safeStorage = createJSONStorage(() =>
-  typeof window !== "undefined" ? AsyncStorage : memoryStorage(),
+  Platform.OS === "web" ? memoryStorage() : AsyncStorage,
 );
 
 function memoryStorage() {

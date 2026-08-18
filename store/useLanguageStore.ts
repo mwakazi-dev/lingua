@@ -1,11 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Platform } from "react-native";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { LanguageId } from "@/types/learning";
 
-// AsyncStorage accesses `window` internally — guard against Node.js SSR
 const safeStorage = createJSONStorage(() =>
-  typeof window !== "undefined" ? AsyncStorage : memoryStorage(),
+  Platform.OS === "web" ? memoryStorage() : AsyncStorage,
 );
 
 function memoryStorage() {
