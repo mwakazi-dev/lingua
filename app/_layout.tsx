@@ -11,8 +11,11 @@ import {
 } from "posthog-react-native";
 import { useFonts } from "expo-font";
 import { useEffect, useRef } from "react";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { posthog } from "@/lib/posthog";
 import { useLanguageStore } from "@/store/useLanguageStore";
+import { StreamVideoProvider } from "@/components/StreamVideoProvider";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -121,17 +124,23 @@ export default function RootLayout() {
   }
 
   return (
-    <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-      {posthog ? (
-        <PostHogProvider client={posthog}>
-          <PostHogErrorBoundary>
-            <PostHogIdentity />
-            <InitialLayout />
-          </PostHogErrorBoundary>
-        </PostHogProvider>
-      ) : (
-        <InitialLayout />
-      )}
-    </ClerkProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
+          <StreamVideoProvider>
+            {posthog ? (
+              <PostHogProvider client={posthog}>
+                <PostHogErrorBoundary>
+                  <PostHogIdentity />
+                  <InitialLayout />
+                </PostHogErrorBoundary>
+              </PostHogProvider>
+            ) : (
+              <InitialLayout />
+            )}
+          </StreamVideoProvider>
+        </ClerkProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

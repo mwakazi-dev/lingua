@@ -2,6 +2,19 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+const safeStorage = createJSONStorage(() =>
+  typeof window !== "undefined" ? AsyncStorage : memoryStorage(),
+);
+
+function memoryStorage() {
+  const store: Record<string, string> = {};
+  return {
+    getItem: (key: string) => store[key] ?? null,
+    setItem: (key: string, value: string) => { store[key] = value; },
+    removeItem: (key: string) => { delete store[key]; },
+  };
+}
+
 type LessonState = {
   completedLessonIds: string[];
   markLessonComplete: (lessonId: string) => void;
@@ -35,7 +48,7 @@ export const useLessonStore = create<LessonState>()(
     }),
     {
       name: "lingua-lesson-progress",
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: safeStorage,
       partialize: (state) => ({ completedLessonIds: state.completedLessonIds }),
       onRehydrateStorage: () => () => {
         useLessonStore.setState({ hasHydrated: true });

@@ -9,11 +9,19 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { CallingState, StreamCall, useCall, useCallStateHooks } from "@stream-io/video-react-native-sdk";
 import { getLessonById } from "@/data/lessons";
 import { getLanguageById } from "@/data/languages";
 import { images } from "@/constants/images";
 import { useLessonStore } from "@/store/useLessonStore";
+import { useLanguageStore } from "@/store/useLanguageStore";
+import {
+  useLinguaStream,
+  VideoWithInsets,
+} from "@/components/StreamVideoProvider";
+import { useLessonAudioCall } from "@/hooks/useLessonAudioCall";
+import type { Language, Lesson } from "@/types/learning";
 
 const PRIMARY = "#6C4EF5";
 const GREEN = "#21C16B";
@@ -22,15 +30,64 @@ const END_CALL_RED = "#E84040";
 
 const { height: SCREEN_H } = Dimensions.get("window");
 
-type SessionStatus = "connecting" | "active";
+type AudioUiStatus =
+  | "loading"
+  | "connecting"
+  | "joined"
+  | "muted"
+  | "error"
+  | "ended"
+  | "reconnecting"
+  | "offline";
+
+type StreamUserInfo = {
+  name: string;
+  image?: string;
+};
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 
-function scoreColor(
-  value: "Excellent" | "Great" | "Good",
-): string {
+function scoreColor(value: "Excellent" | "Great" | "Good"): string {
   if (value === "Excellent") return GREEN;
   return PRIMARY;
+}
+
+function statusLabel(status: AudioUiStatus): string {
+  switch (status) {
+    case "loading":
+      return "Loading...";
+    case "connecting":
+      return "Connecting...";
+    case "joined":
+      return "Online";
+    case "muted":
+      return "Muted";
+    case "error":
+      return "Error";
+    case "ended":
+      return "Ended";
+    case "reconnecting":
+      return "Reconnecting...";
+    case "offline":
+      return "Offline";
+  }
+}
+
+function statusColor(status: AudioUiStatus): string {
+  if (status === "joined") return GREEN;
+  if (status === "error" || status === "ended") return END_CALL_RED;
+  if (status === "muted") return "#F59E0B";
+  return "#FFA500";
+}
+
+function overlayCopy(status: AudioUiStatus, errorMessage: string | null): string {
+  if (status === "error") return errorMessage ?? "Could not join the audio lesson.";
+  if (status === "loading") return "Starting audio lesson…";
+  if (status === "connecting") return "Connecting to AI teacher…";
+  if (status === "ended") return "Call ended";
+  if (status === "reconnecting") return "Reconnecting to the lesson…";
+  if (status === "offline") return "No connection. Waiting to restore…";
+  return "";
 }
 
 /* ── Sub-components ─────────────────────────────────────────────────────── */
@@ -43,7 +100,13 @@ type ControlBtnProps = {
   onPress: () => void;
 };
 
-function ControlBtn({ icon, label, active = true, isEndCall, onPress }: ControlBtnProps) {
+function ControlBtn({
+  icon,
+  label,
+  active = true,
+  isEndCall,
+  onPress,
+}: ControlBtnProps) {
   return (
     <TouchableOpacity
       activeOpacity={0.8}
@@ -84,27 +147,341 @@ function FeedbackColumn({ label, value }: FeedbackColumnProps) {
   );
 }
 
+type LessonAudioLayoutProps = {
+  lesson: Lesson;
+  language: Language;
+  status: AudioUiStatus;
+  errorMessage: string | null;
+  user: StreamUserInfo | null;
+  participantCount: number;
+  micActive: boolean;
+  subtitlesActive: boolean;
+  isSpeakingWhileMuted: boolean;
+  onToggleMic: () => void;
+  onToggleSubtitles: () => void;
+  onEndCall: () => void;
+  onBack: () => void;
+};
+
+function LessonAudioLayout({
+  lesson,
+  language,
+  status,
+  errorMessage,
+  user,
+  participantCount,
+  micActive,
+  subtitlesActive,
+  isSpeakingWhileMuted,
+  onToggleMic,
+  onToggleSubtitles,
+  onEndCall,
+  onBack,
+}: LessonAudioLayoutProps) {
+  const isJoined = status === "joined" || status === "muted";
+  const teacherPhrase = lesson.phrases[0];
+  const overlayText = overlayCopy(status, errorMessage);
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={onBack} style={styles.backBtn}>
+          <Ionicons name="chevron-back" size={22} color="#0D132B" />
+        </TouchableOpacity>
+
+        <View style={styles.headerCenter}>
+          <Text style={styles.headerTitle}>AI Teacher</Text>
+          <View style={styles.statusRow}>
+            <View
+              style={[styles.statusDot, { backgroundColor: statusColor(status) }]}
+            />
+            <Text style={styles.statusText}>{statusLabel(status)}</Text>
+          </View>
+        </View>
+
+        <View style={styles.headerRight}>
+          <TouchableOpacity style={styles.headerIconWrap}>
+            <Ionicons name="videocam-outline" size={19} color="#0D132B" />
+          </TouchableOpacity>
+          <View style={styles.participantBadge}>
+            <Text style={styles.participantCount}>{participantCount}</Text>
+          </View>
+          <TouchableOpacity style={styles.headerIconWrap}>
+            <Ionicons name="notifications-outline" size={19} color="#0D132B" />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <View style={styles.teacherArea}>
+        <Image
+          source={{ uri: "https://picsum.photos/seed/livingroom-warm/800/700" }}
+          style={StyleSheet.absoluteFillObject}
+          resizeMode="cover"
+        />
+        <View style={styles.overlay} />
+
+        {user ? (
+          <View style={styles.userChip}>
+            {user.image ? (
+              <Image source={{ uri: user.image }} style={styles.userAvatar} />
+            ) : (
+              <View style={styles.userAvatarFallback}>
+                <Text style={styles.userAvatarInitial}>
+                  {user.name.charAt(0).toUpperCase()}
+                </Text>
+              </View>
+            )}
+            <View>
+              <Text style={styles.userName} numberOfLines={1}>
+                {user.name}
+              </Text>
+              <Text style={styles.userRole}>{language.name}</Text>
+            </View>
+          </View>
+        ) : null}
+
+        <Image
+          source={images.mascotWelcome}
+          style={styles.mascot}
+          resizeMode="contain"
+        />
+
+        {isJoined && teacherPhrase ? (
+          <View style={styles.speechBubble}>
+            <View style={styles.speechTexts}>
+              <Text style={styles.speechMain}>{teacherPhrase.text}</Text>
+              <Text style={styles.speechSub}>
+                {teacherPhrase.translation} 👏
+              </Text>
+            </View>
+            <TouchableOpacity activeOpacity={0.7}>
+              <Ionicons name="volume-high" size={26} color={PRIMARY} />
+            </TouchableOpacity>
+            <View style={styles.speechTail} />
+          </View>
+        ) : null}
+
+        {!isJoined && overlayText ? (
+          <View
+            style={[
+              styles.connectingBadge,
+              status === "error" && styles.errorBadge,
+            ]}
+          >
+            <Text
+              style={[
+                styles.connectingText,
+                status === "error" && styles.errorTextBadge,
+              ]}
+            >
+              {overlayText}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+
+      {isSpeakingWhileMuted ? (
+        <View style={styles.mutedHint}>
+          <Text style={styles.mutedHintText}>You are speaking while muted</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.controls}>
+        <ControlBtn
+          icon="videocam-off"
+          label="Camera"
+          active={false}
+          onPress={() => undefined}
+        />
+        <ControlBtn
+          icon={micActive ? "mic" : "mic-off"}
+          label="Mic"
+          active={micActive}
+          onPress={onToggleMic}
+        />
+        <ControlBtn
+          icon="text"
+          label="Subtitles"
+          active={subtitlesActive}
+          onPress={onToggleSubtitles}
+        />
+        <ControlBtn
+          icon="call"
+          label="End Call"
+          isEndCall
+          onPress={onEndCall}
+        />
+      </View>
+
+      <View style={styles.feedbackCard}>
+        <FeedbackColumn label="Speaking" value="Excellent" />
+        <View style={styles.feedbackDivider} />
+        <FeedbackColumn label="Pronunciation" value="Great" />
+        <View style={styles.feedbackDivider} />
+        <FeedbackColumn label="Grammar" value="Good" />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function LessonCallSession({
+  lesson,
+  language,
+  user,
+  joinError,
+  onCompleteAndLeave,
+}: {
+  lesson: Lesson;
+  language: Language;
+  user: StreamUserInfo | null;
+  joinError: string | null;
+  onCompleteAndLeave: () => void;
+}) {
+  const call = useCall();
+  const { useCallCallingState, useMicrophoneState, useParticipants } =
+    useCallStateHooks();
+  const callingState = useCallCallingState();
+  const { microphone, optimisticIsMute, isSpeakingWhileMuted } =
+    useMicrophoneState();
+  const participants = useParticipants();
+  const [subtitlesActive, setSubtitlesActive] = useState(false);
+
+  const status = mapCallingState(callingState, optimisticIsMute, joinError);
+  const micActive = !optimisticIsMute;
+
+  async function handleToggleMic() {
+    try {
+      await microphone.toggle();
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  async function handleEndCall() {
+    if (call && call.state.callingState !== CallingState.LEFT) {
+      await call.leave().catch((error) => console.error(error));
+    }
+    onCompleteAndLeave();
+  }
+
+  return (
+    <LessonAudioLayout
+      lesson={lesson}
+      language={language}
+      status={status}
+      errorMessage={joinError}
+      user={user}
+      participantCount={Math.max(participants.length, 1)}
+      micActive={micActive}
+      subtitlesActive={subtitlesActive}
+      isSpeakingWhileMuted={Boolean(isSpeakingWhileMuted)}
+      onToggleMic={() => {
+        void handleToggleMic();
+      }}
+      onToggleSubtitles={() => setSubtitlesActive((value) => !value)}
+      onEndCall={() => {
+        void handleEndCall();
+      }}
+      onBack={() => {
+        void handleEndCall();
+      }}
+    />
+  );
+}
+
+function mapCallingState(
+  callingState: CallingState,
+  isMuted: boolean,
+  joinError: string | null,
+): AudioUiStatus {
+  if (joinError) return "error";
+
+  switch (callingState) {
+    case CallingState.JOINED:
+      return isMuted ? "muted" : "joined";
+    case CallingState.JOINING:
+    case CallingState.UNKNOWN:
+    case CallingState.IDLE:
+    case CallingState.RINGING:
+      return "connecting";
+    case CallingState.LEFT:
+      return "ended";
+    case CallingState.RECONNECTING:
+    case CallingState.MIGRATING:
+      return "reconnecting";
+    case CallingState.OFFLINE:
+      return "offline";
+    case CallingState.RECONNECTING_FAILED:
+      return "error";
+    default: {
+      const exhaustive: never = callingState;
+      return exhaustive;
+    }
+  }
+}
+
+function LessonCallHost({
+  lesson,
+  language,
+  user,
+  onCompleteAndLeave,
+}: {
+  lesson: Lesson;
+  language: Language;
+  user: StreamUserInfo | null;
+  onCompleteAndLeave: () => void;
+}) {
+  const { call, error, isPreparing } = useLessonAudioCall({
+    lessonId: lesson.id,
+    languageId: language.id,
+  });
+
+  if (!call) {
+    return (
+      <LessonAudioLayout
+        lesson={lesson}
+        language={language}
+        status={error ? "error" : isPreparing ? "loading" : "connecting"}
+        errorMessage={error}
+        user={user}
+        participantCount={1}
+        micActive
+        subtitlesActive={false}
+        isSpeakingWhileMuted={false}
+        onToggleMic={() => undefined}
+        onToggleSubtitles={() => undefined}
+        onEndCall={onCompleteAndLeave}
+        onBack={onCompleteAndLeave}
+      />
+    );
+  }
+
+  return (
+    <StreamCall call={call}>
+      <LessonCallSession
+        lesson={lesson}
+        language={language}
+        user={user}
+        joinError={error}
+        onCompleteAndLeave={onCompleteAndLeave}
+      />
+    </StreamCall>
+  );
+}
+
 /* ── Main Screen ─────────────────────────────────────────────────────────── */
 
 export default function LessonScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const markLessonComplete = useLessonStore((s) => s.markLessonComplete);
+  const markLessonComplete = useLessonStore((state) => state.markLessonComplete);
+  const selectedLanguageId = useLanguageStore((state) => state.selectedLanguageId);
+  const { client, error: streamError, user: streamUser } = useLinguaStream();
 
   const lesson = id ? getLessonById(id) : undefined;
   const language = lesson ? getLanguageById(lesson.languageId) : undefined;
 
-  const [sessionStatus, setSessionStatus] = useState<SessionStatus>("connecting");
-  const [micActive, setMicActive] = useState(true);
-  const [subtitlesActive, setSubtitlesActive] = useState(false);
-  const [cameraActive, setCameraActive] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setSessionStatus("active"), 1600);
-    return () => clearTimeout(timer);
-  }, []);
-
-  function handleEndCall() {
+  function handleCompleteAndLeave() {
     if (lesson) markLessonComplete(lesson.id);
     router.back();
   }
@@ -117,125 +494,61 @@ export default function LessonScreen() {
     );
   }
 
-  const isActive = sessionStatus === "active";
-  const teacherPhrase = lesson.phrases[0];
+  const userInfo = streamUser
+    ? { name: streamUser.userName, image: streamUser.userImage }
+    : null;
+  const languageMismatch =
+    selectedLanguageId !== null && selectedLanguageId !== lesson.languageId;
+
+  if (languageMismatch) {
+    return (
+      <LessonAudioLayout
+        lesson={lesson}
+        language={language}
+        status="error"
+        errorMessage="Selected language does not match this lesson."
+        user={userInfo}
+        participantCount={1}
+        micActive
+        subtitlesActive={false}
+        isSpeakingWhileMuted={false}
+        onToggleMic={() => undefined}
+        onToggleSubtitles={() => undefined}
+        onEndCall={handleCompleteAndLeave}
+        onBack={handleCompleteAndLeave}
+      />
+    );
+  }
+
+  if (!client) {
+    return (
+      <LessonAudioLayout
+        lesson={lesson}
+        language={language}
+        status={streamError ? "error" : "loading"}
+        errorMessage={streamError}
+        user={userInfo}
+        participantCount={1}
+        micActive
+        subtitlesActive={false}
+        isSpeakingWhileMuted={false}
+        onToggleMic={() => undefined}
+        onToggleSubtitles={() => undefined}
+        onEndCall={handleCompleteAndLeave}
+        onBack={handleCompleteAndLeave}
+      />
+    );
+  }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      {/* ── Header ─────────────────────────────────────────────── */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={22} color="#0D132B" />
-        </TouchableOpacity>
-
-        <View style={styles.headerCenter}>
-          <Text style={styles.headerTitle}>AI Teacher</Text>
-          <View style={styles.statusRow}>
-            <View
-              style={[
-                styles.statusDot,
-                { backgroundColor: isActive ? GREEN : "#FFA500" },
-              ]}
-            />
-            <Text style={styles.statusText}>
-              {isActive ? "Online" : "Connecting..."}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.headerRight}>
-          <TouchableOpacity style={styles.headerIconWrap}>
-            <Ionicons name="videocam-outline" size={19} color="#0D132B" />
-          </TouchableOpacity>
-          <View style={styles.participantBadge}>
-            <Text style={styles.participantCount}>12</Text>
-          </View>
-          <TouchableOpacity style={styles.headerIconWrap}>
-            <Ionicons name="notifications-outline" size={19} color="#0D132B" />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* ── Teacher Area ───────────────────────────────────────── */}
-      <View style={styles.teacherArea}>
-        {/* Background photo — blurred room */}
-        <Image
-          source={{ uri: "https://picsum.photos/seed/livingroom-warm/800/700" }}
-          style={StyleSheet.absoluteFillObject}
-          resizeMode="cover"
-        />
-        {/* Subtle dark overlay for depth */}
-        <View style={styles.overlay} />
-
-        {/* AI Teacher mascot */}
-        <Image
-          source={images.mascotWelcome}
-          style={styles.mascot}
-          resizeMode="contain"
-        />
-
-        {/* Speech bubble */}
-        {isActive && teacherPhrase && (
-          <View style={styles.speechBubble}>
-            <View style={styles.speechTexts}>
-              <Text style={styles.speechMain}>{teacherPhrase.text}</Text>
-              <Text style={styles.speechSub}>
-                {teacherPhrase.translation} 👏
-              </Text>
-            </View>
-            <TouchableOpacity activeOpacity={0.7}>
-              <Ionicons name="volume-high" size={26} color={PRIMARY} />
-            </TouchableOpacity>
-            {/* Bubble tail */}
-            <View style={styles.speechTail} />
-          </View>
-        )}
-
-        {/* Connecting overlay */}
-        {!isActive && (
-          <View style={styles.connectingBadge}>
-            <Text style={styles.connectingText}>Connecting to AI teacher…</Text>
-          </View>
-        )}
-      </View>
-
-      {/* ── Control Buttons ────────────────────────────────────── */}
-      <View style={styles.controls}>
-        <ControlBtn
-          icon={cameraActive ? "videocam" : "videocam-off"}
-          label="Camera"
-          active={cameraActive}
-          onPress={() => setCameraActive((v) => !v)}
-        />
-        <ControlBtn
-          icon={micActive ? "mic" : "mic-off"}
-          label="Mic"
-          active={micActive}
-          onPress={() => setMicActive((v) => !v)}
-        />
-        <ControlBtn
-          icon="text"
-          label="Subtitles"
-          active={subtitlesActive}
-          onPress={() => setSubtitlesActive((v) => !v)}
-        />
-        <ControlBtn
-          icon="call"
-          label="End Call"
-          isEndCall
-          onPress={handleEndCall}
-        />
-      </View>
-
-      {/* ── Feedback Card ──────────────────────────────────────── */}
-      <View style={styles.feedbackCard}>
-        <FeedbackColumn label="Speaking" value="Excellent" />
-        <View style={styles.feedbackDivider} />
-        <FeedbackColumn label="Pronunciation" value="Great" />
-        <View style={styles.feedbackDivider} />
-        <FeedbackColumn label="Grammar" value="Good" />
-      </View>
-    </SafeAreaView>
+    <VideoWithInsets client={client}>
+      <LessonCallHost
+        lesson={lesson}
+        language={language}
+        user={userInfo}
+        onCompleteAndLeave={handleCompleteAndLeave}
+      />
+    </VideoWithInsets>
   );
 }
 
@@ -258,7 +571,6 @@ const styles = StyleSheet.create({
     color: "#6B7280",
   },
 
-  // Header
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -326,7 +638,6 @@ const styles = StyleSheet.create({
     color: "#0D132B",
   },
 
-  // Teacher area
   teacherArea: {
     height: SCREEN_H * 0.48,
     overflow: "hidden",
@@ -338,15 +649,55 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.18)",
   },
-
-  // Mascot — in normal flex flow so centering works
+  userChip: {
+    position: "absolute",
+    top: 14,
+    left: 14,
+    zIndex: 2,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "rgba(15, 18, 32, 0.72)",
+    borderRadius: 20,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    paddingRight: 12,
+  },
+  userAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "#E5E7EB",
+  },
+  userAvatarFallback: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: PRIMARY,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  userAvatarInitial: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
+    color: "#ffffff",
+  },
+  userName: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: "#ffffff",
+    maxWidth: 140,
+  },
+  userRole: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 10,
+    color: "#D1D5DB",
+  },
   mascot: {
     width: "75%",
     height: "80%",
     zIndex: 1,
   },
-
-  // Speech bubble
   speechBubble: {
     position: "absolute",
     bottom: 20,
@@ -395,8 +746,6 @@ const styles = StyleSheet.create({
     borderRightColor: "transparent",
     borderTopColor: "#ffffff",
   },
-
-  // Connecting
   connectingBadge: {
     position: "absolute",
     bottom: 20,
@@ -405,15 +754,34 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.9)",
     borderRadius: 12,
     paddingVertical: 12,
+    paddingHorizontal: 12,
     alignItems: "center",
+  },
+  errorBadge: {
+    backgroundColor: "rgba(255, 235, 235, 0.95)",
   },
   connectingText: {
     fontFamily: "Poppins-Medium",
     fontSize: 14,
     color: "#6B7280",
+    textAlign: "center",
   },
-
-  // Controls
+  errorTextBadge: {
+    color: END_CALL_RED,
+  },
+  mutedHint: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    backgroundColor: "#FEF3C7",
+    borderRadius: 10,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  mutedHintText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: "#92400E",
+  },
   controls: {
     flexDirection: "row",
     justifyContent: "space-around",
@@ -448,8 +816,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: "#6B7280",
   },
-
-  // Feedback
   feedbackCard: {
     flexDirection: "row",
     marginHorizontal: 16,
