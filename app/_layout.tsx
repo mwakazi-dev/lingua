@@ -36,6 +36,7 @@ function InitialLayout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
+      <Stack.Screen name="language" />
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="auth" />
     </Stack>

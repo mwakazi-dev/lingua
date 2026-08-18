@@ -16,6 +16,13 @@ export default function Index() {
       <Text className="text--h2 mb-2">Duolingo 2 app</Text>
       <TouchableOpacity
         style={styles.link}
+        onPress={() => router.push("/language")}
+        activeOpacity={0.75}
+      >
+        <Text style={styles.linkText}>Choose a language →</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.link}
         onPress={handleSignOut}
         activeOpacity={0.75}
       >

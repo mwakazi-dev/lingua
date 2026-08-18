@@ -220,6 +220,25 @@
     padding-right: 10px;
   }
 
+  /* ── Language Card ── */
+  .language-card {
+    flex-direction: row;
+    align-items: center;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    padding-left: 12px;
+    padding-right: 12px;
+    border-radius: 16px;
+    border-width: 1.5px;
+    border-color: transparent;
+    background-color: transparent;
+  }
+
+  .language-card--selected {
+    border-color: #6c4ef5;
+    background-color: #f5f3ff;
+  }
+
   /* ── Screen / Layout Utilities ── */
   .screen {
     flex: 1;
