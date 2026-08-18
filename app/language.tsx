@@ -19,6 +19,7 @@ import { languages } from "@/data/languages";
 import { images } from "@/constants/images";
 import { useLanguageStore } from "@/store/useLanguageStore";
 import type { LanguageId } from "@/types/learning";
+import { posthog } from "@/lib/posthog";
 
 export default function LanguageSelectionScreen() {
   const router = useRouter();
@@ -45,9 +46,13 @@ export default function LanguageSelectionScreen() {
   function handleSelect(id: LanguageId) {
     setSelectedId(id);
     setSelectedLanguage(id);
+    posthog?.capture("language_selected", { language_id: id });
   }
 
   function handleContinue() {
+    posthog?.capture("language_selection_completed", {
+      language_id: selectedId,
+    });
     if (router.canGoBack()) {
       router.back();
     } else {
