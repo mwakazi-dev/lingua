@@ -17,6 +17,7 @@ import { useState, useRef } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { images } from "@/constants/images";
 import { useSignIn, useOAuth } from "@clerk/expo";
+import { posthog } from "@/lib/posthog";
 
 const inputShadow = {
   shadowColor: "#000",
@@ -77,6 +78,7 @@ export default function SignInScreen() {
         setOtpError(finalizeError.message ?? "Something went wrong. Please try again.");
         return;
       }
+      posthog?.capture("sign_in_completed", { auth_method: "email_code" });
       setShowModal(false);
     }
   }
@@ -96,6 +98,7 @@ export default function SignInScreen() {
     const { createdSessionId, setActive } = await startFlow();
     if (createdSessionId && setActive) {
       await setActive({ session: createdSessionId });
+      posthog?.capture("sign_in_completed", { auth_method: provider });
     }
   }
 

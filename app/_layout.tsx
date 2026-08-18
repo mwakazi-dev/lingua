@@ -1,11 +1,17 @@
 import "../global.css";
 
-import { ClerkProvider, useAuth } from "@clerk/expo";
+import { ClerkProvider, useAuth, useUser } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import {
+  PostHogErrorBoundary,
+  PostHogProvider,
+  usePostHog,
+} from "posthog-react-native";
 import { useFonts } from "expo-font";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { posthog } from "@/lib/posthog";
 import { useLanguageStore } from "@/store/useLanguageStore";
 
 SplashScreen.preventAutoHideAsync();
@@ -14,6 +20,38 @@ const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY!;
 
 if (!publishableKey) {
   throw new Error("Add your Clerk Publishable Key to the .env file");
+}
+
+function PostHogIdentity() {
+  const posthog = usePostHog();
+  const { isLoaded, user } = useUser();
+  const identifiedUserId = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+
+    if (!user) {
+      if (identifiedUserId.current) {
+        posthog.reset();
+        identifiedUserId.current = null;
+      }
+      return;
+    }
+
+    if (identifiedUserId.current === user.id) return;
+
+    posthog.identify(user.id, {
+      $set: {
+        ...(user.primaryEmailAddress?.emailAddress
+          ? { email: user.primaryEmailAddress.emailAddress }
+          : {}),
+        ...(user.fullName ? { name: user.fullName } : {}),
+      },
+    });
+    identifiedUserId.current = user.id;
+  }, [isLoaded, posthog, user]);
+
+  return null;
 }
 
 function InitialLayout() {
@@ -59,6 +97,7 @@ function InitialLayout() {
       <Stack.Screen name="language" />
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="auth" />
+      <Stack.Screen name="lesson/[id]" />
     </Stack>
   );
 }
@@ -83,7 +122,16 @@ export default function RootLayout() {
 
   return (
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-      <InitialLayout />
+      {posthog ? (
+        <PostHogProvider client={posthog}>
+          <PostHogErrorBoundary>
+            <PostHogIdentity />
+            <InitialLayout />
+          </PostHogErrorBoundary>
+        </PostHogProvider>
+      ) : (
+        <InitialLayout />
+      )}
     </ClerkProvider>
   );
 }

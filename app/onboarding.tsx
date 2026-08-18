@@ -2,6 +2,7 @@ import { View, Text, Image, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { images } from "@/constants/images";
+import { posthog } from "@/lib/posthog";
 
 const bubbleShadow = {
   shadowColor: "#000",
@@ -13,6 +14,11 @@ const bubbleShadow = {
 
 export default function OnboardingScreen() {
   const router = useRouter();
+
+  function handleGetStarted() {
+    posthog?.capture("onboarding_started");
+    router.push("/auth/sign-up" as never);
+  }
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: "#ffffff" }}>
@@ -116,7 +122,7 @@ export default function OnboardingScreen() {
         {/* Get Started Button */}
         <TouchableOpacity
           className="flex-row items-center justify-center bg-primary rounded-2xl py-4.25 mb-6"
-          onPress={() => router.push("/auth/sign-up" as never)}
+          onPress={handleGetStarted}
           activeOpacity={0.85}
         >
           <Text
