@@ -6,6 +6,7 @@ import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useFonts } from "expo-font";
 import { useEffect } from "react";
+import { useLanguageStore } from "@/store/useLanguageStore";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -17,25 +18,44 @@ if (!publishableKey) {
 
 function InitialLayout() {
   const { isLoaded, isSignedIn } = useAuth();
+  const hasHydrated = useLanguageStore((state) => state.hasHydrated);
+  const selectedLanguageId = useLanguageStore((state) => state.selectedLanguageId);
   const segments = useSegments();
   const router = useRouter();
 
   useEffect(() => {
-    if (!isLoaded) return;
+    if (!isLoaded || !hasHydrated) return;
 
     const inAuthGroup = segments[0] === "auth";
     const inOnboarding = segments[0] === "onboarding";
+    const inLanguage = segments[0] === "language";
 
-    if (!isSignedIn && !inAuthGroup && !inOnboarding) {
-      router.replace("/onboarding");
-    } else if (isSignedIn && (inAuthGroup || inOnboarding)) {
+    if (!isSignedIn) {
+      if (!inAuthGroup && !inOnboarding) {
+        router.replace("/onboarding");
+      }
+      return;
+    }
+
+    if (!selectedLanguageId) {
+      if (!inLanguage) {
+        router.replace("/language");
+      }
+      return;
+    }
+
+    if (inAuthGroup || inOnboarding) {
       router.replace("/");
     }
-  }, [isLoaded, isSignedIn, segments, router]);
+  }, [isLoaded, hasHydrated, isSignedIn, selectedLanguageId, segments, router]);
+
+  if (!isLoaded || !hasHydrated) {
+    return null;
+  }
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="index" />
+      <Stack.Screen name="(tabs)" />
       <Stack.Screen name="language" />
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="auth" />

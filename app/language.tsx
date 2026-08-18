@@ -17,12 +17,17 @@ import { Ionicons } from "@expo/vector-icons";
 import { LanguageCard } from "@/components/LanguageCard";
 import { languages } from "@/data/languages";
 import { images } from "@/constants/images";
+import { useLanguageStore } from "@/store/useLanguageStore";
 import type { LanguageId } from "@/types/learning";
 
 export default function LanguageSelectionScreen() {
   const router = useRouter();
+  const storedLanguageId = useLanguageStore((state) => state.selectedLanguageId);
+  const setSelectedLanguage = useLanguageStore((state) => state.setSelectedLanguage);
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<LanguageId>("spanish");
+  const [selectedId, setSelectedId] = useState<LanguageId>(
+    storedLanguageId ?? "spanish",
+  );
 
   const filteredLanguages = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -37,12 +42,17 @@ export default function LanguageSelectionScreen() {
     });
   }, [query]);
 
+  function handleSelect(id: LanguageId) {
+    setSelectedId(id);
+    setSelectedLanguage(id);
+  }
+
   function handleContinue() {
     if (router.canGoBack()) {
       router.back();
-      return;
+    } else {
+      router.replace("/");
     }
-    router.replace("/");
   }
 
   return (
@@ -110,7 +120,7 @@ export default function LanguageSelectionScreen() {
                   key={language.id}
                   language={language}
                   selected={language.id === selectedId}
-                  onPress={() => setSelectedId(language.id)}
+                  onPress={() => handleSelect(language.id)}
                 />
               ))}
             </View>
