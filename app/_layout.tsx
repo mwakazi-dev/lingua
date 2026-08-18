@@ -97,6 +97,7 @@ function InitialLayout() {
       <Stack.Screen name="language" />
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="auth" />
+      <Stack.Screen name="lesson/[id]" />
     </Stack>
   );
 }
