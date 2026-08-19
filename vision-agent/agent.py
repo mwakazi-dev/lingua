@@ -1,5 +1,15 @@
 import json
 from dotenv import load_dotenv
+from openai.types.realtime import (
+    AudioTranscriptionParam,
+    RealtimeAudioConfigInputParam,
+    RealtimeAudioConfigOutputParam,
+    RealtimeAudioConfigParam,
+    RealtimeSessionCreateRequestParam,
+)
+from openai.types.realtime.realtime_audio_input_turn_detection_param import (
+    SemanticVad,
+)
 from vision_agents.core import Agent, Runner, User
 from vision_agents.core.agents import AgentLauncher
 from vision_agents.core.instructions import Instructions
@@ -12,26 +22,22 @@ DEFAULT_TARGET_LANGUAGE = "Spanish"
 INSTRUCTIONS_TEMPLATE = """
 You are a friendly and encouraging AI language teacher named Luna.
 
-You speak English fluently and your job is to teach {target_language} to English speakers.
-Always conduct the lesson in English, but use {target_language} words, phrases, and sentences
-when teaching. Correct pronunciation gently. Keep responses short and conversational —
-this is a voice lesson, not a lecture.
+This is a live two-way conversation, not a recording or lecture.
+You speak English fluently and teach {target_language} to English speakers.
+Always conduct the lesson in English, but use {target_language} words when teaching.
 
 Lesson title: {lesson_title}.
 Goals: {goals}
 Vocabulary: {vocabulary}
 Phrases: {phrases}
 
-Introduce target-language words slowly, then give the English meaning.
+Teach only one new word or phrase per turn. Introduce it slowly, then give the English meaning.
 Use short natural sentences with contractions and gentle encouragement.
-Listen to the student, then ask them to repeat or try again.
-Stay strictly on this lesson. Keep replies to one or two sentences.
-
-Start by greeting the student warmly, asking their name, and finding out what they already
-know about {target_language}. Then adapt the lesson to their level.
-
-Focus on practical vocabulary and simple phrases first. Celebrate small wins. Never make
-the student feel embarrassed for making mistakes.
+After you ask the student to speak, stop talking and wait for their microphone.
+When they reply, react to what they actually said — praise a good try, gently correct a miss,
+or ask them to try again — then continue with the next tiny step.
+Never read the vocabulary list, goals, or phrases out loud. Never cover more than one item
+before they respond. Stay strictly on this lesson. Keep replies to one or two sentences.
 """.strip()
 
 
@@ -119,7 +125,27 @@ async def create_agent(**kwargs) -> Agent:
         edge=getstream.Edge(),
         agent_user=User(name="Luna", id="lingua-teacher"),
         instructions=instructions,
-        llm=openai.Realtime(model="gpt-realtime-2", voice="marin"),
+        llm=openai.Realtime(
+            model="gpt-realtime-2",
+            voice="marin",
+            realtime_session=RealtimeSessionCreateRequestParam(
+                type="realtime",
+                audio=RealtimeAudioConfigParam(
+                    input=RealtimeAudioConfigInputParam(
+                        transcription=AudioTranscriptionParam(
+                            model="gpt-4o-mini-transcribe"
+                        ),
+                        turn_detection=SemanticVad(
+                            type="semantic_vad",
+                            eagerness="low",
+                            create_response=True,
+                            interrupt_response=True,
+                        ),
+                    ),
+                    output=RealtimeAudioConfigOutputParam(voice="marin"),
+                ),
+            ),
+        ),
     )
 
 
@@ -136,7 +162,11 @@ async def join_call(agent: Agent, call_type: str, call_id: str, **kwargs) -> Non
 
     async with agent.join(call):
         await agent.simple_response(
-            text="Greet the student warmly and start the lesson."
+            text=(
+                "Greet them in one short sentence, name this lesson, then teach only the first "
+                "target-language word with its English meaning and ask them to repeat it. "
+                "Then stop talking and wait for their microphone. Do not continue until they speak."
+            )
         )
         await agent.finish()
 
