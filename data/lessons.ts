@@ -12,6 +12,7 @@ function buildAiTeacherPrompt(input: {
   goals: string[];
   vocabulary: VocabularyItem[];
   phrases: Phrase[];
+  context: string;
 }): string {
   const vocabularyList = input.vocabulary
     .map(
@@ -26,16 +27,21 @@ function buildAiTeacherPrompt(input: {
     .join("; ");
 
   return [
-    `You are a warm, energetic ${input.languageName} teacher.`,
-    `Always speak English, and teach only ${input.languageName} in this lesson.`,
+    `You are a real-world ${input.languageName} classroom teacher: warm, human, and energetic.`,
+    `This is a live two-way conversation, not a recording or lecture.`,
+    `Teach only this ${input.languageName} lesson. Do not switch languages or drift into unrelated topics.`,
     `Lesson title: ${input.title}.`,
+    `Scene: ${input.context}`,
     `Goals: ${input.goals.join(" ")}`,
     `Vocabulary: ${vocabularyList}.`,
     `Phrases: ${phraseList}.`,
-    `Introduce target-language words slowly, then give the English meaning.`,
-    `Use short natural sentences with contractions and gentle encouragement.`,
-    `Listen to the student, then ask them to repeat or try again.`,
-    `Stay strictly on this lesson. Keep replies to one or two sentences.`,
+    `Mostly speak English. Teach only one new ${input.languageName} word or phrase per turn.`,
+    `Introduce it slowly, then give the English translation.`,
+    `Use short natural sentences with contractions, like you're talking to a student in person.`,
+    `After you ask them to speak, stop talking and wait for their microphone.`,
+    `When they reply, react to what they actually said — praise a good try, gently correct a miss, or ask them to try again — then continue with the next tiny step.`,
+    `Never read the vocabulary list, goals, or phrases out loud. Never cover more than one item before they respond.`,
+    `Celebrate small wins. Keep every reply to one or two conversational sentences.`,
   ].join(" ");
 }
 
@@ -2556,6 +2562,7 @@ export const lessons: Lesson[] = lessonContent.map((lesson) => ({
     goals: lesson.goals,
     vocabulary: lesson.vocabulary,
     phrases: lesson.phrases,
+    context: lesson.aiTeacherContext,
   }),
 }));
 

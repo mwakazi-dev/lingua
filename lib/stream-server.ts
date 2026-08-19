@@ -2,6 +2,15 @@ import { createHash } from "node:crypto";
 import { StreamClient } from "@stream-io/node-sdk";
 
 export const STREAM_CALL_TYPE = "default";
+export const STREAM_AGENT_USER_ID = "lingua-teacher";
+
+export function getVisionAgentUrl(): string {
+  const url = process.env.VISION_AGENT_URL;
+  if (!url) {
+    throw new Error("Missing VISION_AGENT_URL");
+  }
+  return url.replace(/\/$/, "");
+}
 
 export function getStreamServerClient(): StreamClient {
   const apiKey = process.env.STREAM_API_KEY;

@@ -20,7 +20,7 @@ import {
   useLinguaStream,
   VideoWithInsets,
 } from "@/components/StreamVideoProvider";
-import { useLessonAudioCall } from "@/hooks/useLessonAudioCall";
+import { useLessonAudioCall, type AgentStatus } from "@/hooks/useLessonAudioCall";
 import type { Language, Lesson } from "@/types/learning";
 
 const PRIMARY = "#6C4EF5";
@@ -151,6 +151,7 @@ type LessonAudioLayoutProps = {
   lesson: Lesson;
   language: Language;
   status: AudioUiStatus;
+  agentStatus: AgentStatus;
   errorMessage: string | null;
   user: StreamUserInfo | null;
   participantCount: number;
@@ -163,10 +164,31 @@ type LessonAudioLayoutProps = {
   onBack: () => void;
 };
 
+function agentStatusLabel(s: AgentStatus): string {
+  switch (s) {
+    case "idle":
+      return "Teacher idle";
+    case "connecting":
+      return "Teacher joining…";
+    case "connected":
+      return "Teacher connected";
+    case "failed":
+      return "Teacher unavailable";
+  }
+}
+
+function agentStatusColor(s: AgentStatus): string {
+  if (s === "connected") return GREEN;
+  if (s === "failed") return END_CALL_RED;
+  if (s === "connecting") return "#FFA500";
+  return "#9CA3AF";
+}
+
 function LessonAudioLayout({
   lesson,
   language,
   status,
+  agentStatus,
   errorMessage,
   user,
   participantCount,
@@ -196,6 +218,14 @@ function LessonAudioLayout({
               style={[styles.statusDot, { backgroundColor: statusColor(status) }]}
             />
             <Text style={styles.statusText}>{statusLabel(status)}</Text>
+          </View>
+          <View style={[styles.agentBadge, { borderColor: agentStatusColor(agentStatus) }]}>
+            <View
+              style={[styles.agentDot, { backgroundColor: agentStatusColor(agentStatus) }]}
+            />
+            <Text style={[styles.agentBadgeText, { color: agentStatusColor(agentStatus) }]}>
+              {agentStatusLabel(agentStatus)}
+            </Text>
           </View>
         </View>
 
@@ -329,12 +359,14 @@ function LessonCallSession({
   language,
   user,
   joinError,
+  agentStatus,
   onCompleteAndLeave,
 }: {
   lesson: Lesson;
   language: Language;
   user: StreamUserInfo | null;
   joinError: string | null;
+  agentStatus: AgentStatus;
   onCompleteAndLeave: () => void;
 }) {
   const call = useCall();
@@ -369,6 +401,7 @@ function LessonCallSession({
       lesson={lesson}
       language={language}
       status={status}
+      agentStatus={agentStatus}
       errorMessage={joinError}
       user={user}
       participantCount={Math.max(participants.length, 1)}
@@ -431,7 +464,7 @@ function LessonCallHost({
   user: StreamUserInfo | null;
   onCompleteAndLeave: () => void;
 }) {
-  const { call, error, isPreparing } = useLessonAudioCall({
+  const { call, error, isPreparing, agentStatus } = useLessonAudioCall({
     lessonId: lesson.id,
     languageId: language.id,
   });
@@ -442,6 +475,7 @@ function LessonCallHost({
         lesson={lesson}
         language={language}
         status={error ? "error" : isPreparing ? "loading" : "connecting"}
+        agentStatus={agentStatus}
         errorMessage={error}
         user={user}
         participantCount={1}
@@ -463,6 +497,7 @@ function LessonCallHost({
         language={language}
         user={user}
         joinError={error}
+        agentStatus={agentStatus}
         onCompleteAndLeave={onCompleteAndLeave}
       />
     </StreamCall>
@@ -506,6 +541,7 @@ export default function LessonScreen() {
         lesson={lesson}
         language={language}
         status="error"
+        agentStatus="idle"
         errorMessage="Selected language does not match this lesson."
         user={userInfo}
         participantCount={1}
@@ -526,6 +562,7 @@ export default function LessonScreen() {
         lesson={lesson}
         language={language}
         status={streamError ? "error" : "loading"}
+        agentStatus="idle"
         errorMessage={streamError}
         user={userInfo}
         participantCount={1}
@@ -610,6 +647,25 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-Regular",
     fontSize: 12,
     color: "#6B7280",
+  },
+  agentBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 3,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    gap: 4,
+  },
+  agentDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  agentBadgeText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 10,
   },
   headerRight: {
     flexDirection: "row",
