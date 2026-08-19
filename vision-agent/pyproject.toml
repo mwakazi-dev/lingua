@@ -1,0 +1,12 @@
+[project]
+name = "lingua-vision-agent"
+version = "0.1.0"
+description = "AI language teacher voice agent for the Lingua app"
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    "vision-agents[getstream,openai]",
+    "python-dotenv",
+]
+
+[tool.uv]
+package = false

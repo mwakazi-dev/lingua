@@ -2,6 +2,7 @@ import { getLanguageById } from "@/data/languages";
 import { getLessonById } from "@/data/lessons";
 import { getAuthenticatedClerkUser } from "@/lib/clerk-server";
 import {
+  STREAM_AGENT_USER_ID,
   STREAM_CALL_TYPE,
   buildLessonCallId,
   getStreamServerClient,
@@ -60,6 +61,10 @@ export async function POST(request: Request) {
         name: userName,
         image: clerkUser.imageUrl,
       },
+      {
+        id: STREAM_AGENT_USER_ID,
+        name: "Luna",
+      },
     ]);
 
     const call = stream.video.call(STREAM_CALL_TYPE, callId);
@@ -67,12 +72,31 @@ export async function POST(request: Request) {
       video: false,
       data: {
         created_by_id: streamUserId,
-        members: [{ user_id: streamUserId, role: "admin" }],
+        members: [
+          { user_id: streamUserId, role: "admin" },
+          { user_id: STREAM_AGENT_USER_ID, role: "admin" },
+        ],
         custom: {
           lessonId: lesson.id,
           languageId: language.id,
           languageName: language.name,
           lessonTitle: lesson.title,
+          lessonGoals: JSON.stringify(lesson.goals),
+          lessonVocabulary: JSON.stringify(
+            lesson.vocabulary.map((v) => ({
+              term: v.term,
+              translation: v.translation,
+              pronunciation: v.pronunciation,
+            })),
+          ),
+          lessonPhrases: JSON.stringify(
+            lesson.phrases.map((p) => ({
+              text: p.text,
+              translation: p.translation,
+              pronunciation: p.pronunciation,
+            })),
+          ),
+          aiTeacherPrompt: lesson.aiTeacherPrompt,
           clerkUserId: clerkUser.id,
           userName,
         },
