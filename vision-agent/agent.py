@@ -149,6 +149,58 @@ async def create_agent(**kwargs) -> Agent:
     )
 
 
+PTT_EVENT_TYPE = "lingua.push_to_talk"
+
+
+def _custom_payload(event) -> dict:
+    if isinstance(event, dict):
+        payload = event.get("custom") or event
+        return payload if isinstance(payload, dict) else {}
+    custom = getattr(event, "custom", None)
+    return custom if isinstance(custom, dict) else {}
+
+
+async def interrupt_teacher(agent: Agent) -> None:
+    """Stop in-flight OpenAI speech as soon as the student holds the mic."""
+    llm = agent.llm
+    rtc = getattr(llm, "rtc", None)
+    send_event = getattr(rtc, "_send_event", None) if rtc is not None else None
+    if callable(send_event):
+        for payload in (
+            {"type": "response.cancel"},
+            {"type": "output_audio_buffer.clear"},
+        ):
+            try:
+                await send_event(payload)
+            except Exception:
+                pass
+
+    try:
+        await llm.interrupt()
+    except Exception:
+        pass
+
+    flow = getattr(agent, "_flow", None)
+    if flow is not None:
+        try:
+            await flow.interrupt()
+        except Exception:
+            pass
+
+
+def listen_for_push_to_talk(agent: Agent) -> None:
+    connection = getattr(agent.edge, "_real_connection", None)
+    if connection is None:
+        return
+
+    @connection.on("custom")
+    async def on_custom_event(event) -> None:
+        payload = _custom_payload(event)
+        if payload.get("type") != PTT_EVENT_TYPE:
+            return
+        await interrupt_teacher(agent)
+
+
 async def join_call(agent: Agent, call_type: str, call_id: str, **kwargs) -> None:
     call = await agent.create_call(call_type, call_id)
     custom = await _call_custom(call)
@@ -160,7 +212,13 @@ async def join_call(agent: Agent, call_type: str, call_id: str, **kwargs) -> Non
     except Exception:
         pass
 
+    try:
+        await call.start_closed_captions(language="auto")
+    except Exception:
+        pass
+
     async with agent.join(call):
+        listen_for_push_to_talk(agent)
         await agent.simple_response(
             text=(
                 "Greet them in one short sentence, name this lesson, then teach only the first "

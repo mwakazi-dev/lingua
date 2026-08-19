@@ -1,5 +1,7 @@
 import { fetchAuthed } from "@/lib/api";
 
+export const STREAM_AGENT_USER_ID = "lingua-teacher";
+
 export type StreamSession = {
   apiKey: string;
   token: string;

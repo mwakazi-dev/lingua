@@ -60,8 +60,20 @@ export function useLessonAudioCall(input: {
           console.error(cameraError);
         }
 
+        try {
+          await nextCall.microphone.disable();
+        } catch (micError) {
+          console.error(micError);
+        }
+
         await nextCall.join();
         if (cancelled) return;
+
+        try {
+          await nextCall.microphone.disable();
+        } catch (micError) {
+          console.error(micError);
+        }
 
         setIsPreparing(false);
         setAgentStatus("connecting");

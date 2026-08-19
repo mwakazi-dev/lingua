@@ -3,14 +3,22 @@ import {
   Text,
   Image,
   TouchableOpacity,
+  Pressable,
   StyleSheet,
   Dimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
-import { CallingState, StreamCall, useCall, useCallStateHooks } from "@stream-io/video-react-native-sdk";
+import { useRef, useState } from "react";
+import * as Haptics from "expo-haptics";
+import {
+  CallingState,
+  type CallClosedCaption,
+  StreamCall,
+  useCall,
+  useCallStateHooks,
+} from "@stream-io/video-react-native-sdk";
 import { getLessonById } from "@/data/lessons";
 import { getLanguageById } from "@/data/languages";
 import { images } from "@/constants/images";
@@ -21,11 +29,12 @@ import {
   VideoWithInsets,
 } from "@/components/StreamVideoProvider";
 import { useLessonAudioCall, type AgentStatus } from "@/hooks/useLessonAudioCall";
+import { useLessonClosedCaptions } from "@/hooks/useLessonClosedCaptions";
+import { STREAM_AGENT_USER_ID } from "@/lib/stream";
 import type { Language, Lesson } from "@/types/learning";
 
 const PRIMARY = "#6C4EF5";
 const GREEN = "#21C16B";
-const DARK_BTN = "#1C1E2D";
 const END_CALL_RED = "#E84040";
 
 const { height: SCREEN_H } = Dimensions.get("window");
@@ -34,7 +43,7 @@ type AudioUiStatus =
   | "loading"
   | "connecting"
   | "joined"
-  | "muted"
+  | "listening"
   | "error"
   | "ended"
   | "reconnecting"
@@ -60,8 +69,8 @@ function statusLabel(status: AudioUiStatus): string {
       return "Connecting...";
     case "joined":
       return "Online";
-    case "muted":
-      return "Muted";
+    case "listening":
+      return "Listening";
     case "error":
       return "Error";
     case "ended":
@@ -75,8 +84,8 @@ function statusLabel(status: AudioUiStatus): string {
 
 function statusColor(status: AudioUiStatus): string {
   if (status === "joined") return GREEN;
+  if (status === "listening") return PRIMARY;
   if (status === "error" || status === "ended") return END_CALL_RED;
-  if (status === "muted") return "#F59E0B";
   return "#FFA500";
 }
 
@@ -91,45 +100,6 @@ function overlayCopy(status: AudioUiStatus, errorMessage: string | null): string
 }
 
 /* ── Sub-components ─────────────────────────────────────────────────────── */
-
-type ControlBtnProps = {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  active?: boolean;
-  isEndCall?: boolean;
-  onPress: () => void;
-};
-
-function ControlBtn({
-  icon,
-  label,
-  active = true,
-  isEndCall,
-  onPress,
-}: ControlBtnProps) {
-  return (
-    <TouchableOpacity
-      activeOpacity={0.8}
-      onPress={onPress}
-      style={styles.controlItem}
-    >
-      <View
-        style={[
-          styles.controlCircle,
-          isEndCall ? styles.controlCircleRed : styles.controlCircleDark,
-          !active && !isEndCall && styles.controlCircleInactive,
-        ]}
-      >
-        <Ionicons
-          name={icon}
-          size={22}
-          color={!active && !isEndCall ? "#9CA3AF" : "#ffffff"}
-        />
-      </View>
-      <Text style={styles.controlLabel}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
 
 type FeedbackColumnProps = {
   label: string;
@@ -154,15 +124,70 @@ type LessonAudioLayoutProps = {
   agentStatus: AgentStatus;
   errorMessage: string | null;
   user: StreamUserInfo | null;
-  participantCount: number;
-  micActive: boolean;
-  subtitlesActive: boolean;
+  isListening: boolean;
+  talkEnabled: boolean;
   isSpeakingWhileMuted: boolean;
-  onToggleMic: () => void;
-  onToggleSubtitles: () => void;
+  closedCaptions: CallClosedCaption[];
+  onTalkStart: () => void;
+  onTalkEnd: () => void;
   onEndCall: () => void;
   onBack: () => void;
 };
+
+function captionSpeakerLabel(caption: CallClosedCaption): string {
+  if (caption.user?.id === STREAM_AGENT_USER_ID || caption.speaker_id === STREAM_AGENT_USER_ID) {
+    return "Luna";
+  }
+  return caption.user?.name?.trim() || "You";
+}
+
+function isTeacherCaption(caption: CallClosedCaption): boolean {
+  return (
+    caption.user?.id === STREAM_AGENT_USER_ID ||
+    caption.speaker_id === STREAM_AGENT_USER_ID
+  );
+}
+
+function LiveCaptions({ captions }: { captions: CallClosedCaption[] }) {
+  if (captions.length === 0) {
+    return (
+      <View style={styles.speechBubble}>
+        <View style={styles.speechTexts}>
+          <Text style={styles.captionPlaceholder}>
+            Live captions appear here as you and Luna speak
+          </Text>
+        </View>
+        <View style={styles.speechTail} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.speechBubble}>
+      <View style={styles.speechTexts}>
+        {captions.map((caption, index) => (
+          <View
+            key={`${caption.user?.id ?? caption.speaker_id}/${caption.start_time}/${caption.id}`}
+            style={[styles.captionRow, index === captions.length - 1 && styles.captionRowLast]}
+          >
+            <Text
+              style={[
+                styles.captionSpeaker,
+                isTeacherCaption(caption)
+                  ? styles.captionSpeakerTeacher
+                  : styles.captionSpeakerUser,
+              ]}
+            >
+              {captionSpeakerLabel(caption)}
+            </Text>
+            <Text style={styles.speechMain}>{caption.text}</Text>
+          </View>
+        ))}
+      </View>
+      <View style={styles.speechTail} />
+    </View>
+  );
+}
 
 function agentStatusLabel(s: AgentStatus): string {
   switch (s) {
@@ -185,23 +210,21 @@ function agentStatusColor(s: AgentStatus): string {
 }
 
 function LessonAudioLayout({
-  lesson,
   language,
   status,
   agentStatus,
   errorMessage,
   user,
-  participantCount,
-  micActive,
-  subtitlesActive,
+  isListening,
+  talkEnabled,
   isSpeakingWhileMuted,
-  onToggleMic,
-  onToggleSubtitles,
+  closedCaptions,
+  onTalkStart,
+  onTalkEnd,
   onEndCall,
   onBack,
 }: LessonAudioLayoutProps) {
-  const isJoined = status === "joined" || status === "muted";
-  const teacherPhrase = lesson.phrases[0];
+  const isJoined = status === "joined" || status === "listening";
   const overlayText = overlayCopy(status, errorMessage);
 
   return (
@@ -229,17 +252,14 @@ function LessonAudioLayout({
           </View>
         </View>
 
-        <View style={styles.headerRight}>
-          <TouchableOpacity style={styles.headerIconWrap}>
-            <Ionicons name="videocam-outline" size={19} color="#0D132B" />
-          </TouchableOpacity>
-          <View style={styles.participantBadge}>
-            <Text style={styles.participantCount}>{participantCount}</Text>
-          </View>
-          <TouchableOpacity style={styles.headerIconWrap}>
-            <Ionicons name="notifications-outline" size={19} color="#0D132B" />
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          onPress={onEndCall}
+          style={styles.endCallBtn}
+          accessibilityRole="button"
+          accessibilityLabel="End call"
+        >
+          <Ionicons name="call" size={18} color="#ffffff" style={styles.endCallIcon} />
+        </TouchableOpacity>
       </View>
 
       <View style={styles.teacherArea}>
@@ -276,20 +296,7 @@ function LessonAudioLayout({
           resizeMode="contain"
         />
 
-        {isJoined && teacherPhrase ? (
-          <View style={styles.speechBubble}>
-            <View style={styles.speechTexts}>
-              <Text style={styles.speechMain}>{teacherPhrase.text}</Text>
-              <Text style={styles.speechSub}>
-                {teacherPhrase.translation} 👏
-              </Text>
-            </View>
-            <TouchableOpacity activeOpacity={0.7}>
-              <Ionicons name="volume-high" size={26} color={PRIMARY} />
-            </TouchableOpacity>
-            <View style={styles.speechTail} />
-          </View>
-        ) : null}
+        {isJoined ? <LiveCaptions captions={closedCaptions} /> : null}
 
         {!isJoined && overlayText ? (
           <View
@@ -312,35 +319,36 @@ function LessonAudioLayout({
 
       {isSpeakingWhileMuted ? (
         <View style={styles.mutedHint}>
-          <Text style={styles.mutedHintText}>You are speaking while muted</Text>
+          <Text style={styles.mutedHintText}>Hold the mic to speak</Text>
         </View>
       ) : null}
 
       <View style={styles.controls}>
-        <ControlBtn
-          icon="videocam-off"
-          label="Camera"
-          active={false}
-          onPress={() => undefined}
-        />
-        <ControlBtn
-          icon={micActive ? "mic" : "mic-off"}
-          label="Mic"
-          active={micActive}
-          onPress={onToggleMic}
-        />
-        <ControlBtn
-          icon="text"
-          label="Subtitles"
-          active={subtitlesActive}
-          onPress={onToggleSubtitles}
-        />
-        <ControlBtn
-          icon="call"
-          label="End Call"
-          isEndCall
-          onPress={onEndCall}
-        />
+        <Pressable
+          disabled={!talkEnabled}
+          onPressIn={onTalkStart}
+          onPressOut={onTalkEnd}
+          accessibilityRole="button"
+          accessibilityLabel={isListening ? "Release to stop talking" : "Hold to talk"}
+          style={({ pressed }) => [
+            styles.micButton,
+            (isListening || pressed) && styles.micButtonListening,
+            !talkEnabled && styles.micButtonDisabled,
+          ]}
+        >
+          <Ionicons
+            name={isListening ? "mic" : "mic-outline"}
+            size={32}
+            color={talkEnabled ? "#ffffff" : "#9CA3AF"}
+          />
+        </Pressable>
+        <Text style={styles.micLabel}>
+          {!talkEnabled
+            ? "Mic unavailable"
+            : isListening
+              ? "Listening… release when done"
+              : "Hold to talk"}
+        </Text>
       </View>
 
       <View style={styles.feedbackCard}>
@@ -370,26 +378,68 @@ function LessonCallSession({
   onCompleteAndLeave: () => void;
 }) {
   const call = useCall();
-  const { useCallCallingState, useMicrophoneState, useParticipants } =
-    useCallStateHooks();
+  const { useCallCallingState, useMicrophoneState } = useCallStateHooks();
   const callingState = useCallCallingState();
-  const { microphone, optimisticIsMute, isSpeakingWhileMuted } =
-    useMicrophoneState();
-  const participants = useParticipants();
-  const [subtitlesActive, setSubtitlesActive] = useState(false);
+  const { microphone, isSpeakingWhileMuted } = useMicrophoneState();
+  const talkingRef = useRef(false);
+  const [isListening, setIsListening] = useState(false);
 
-  const status = mapCallingState(callingState, optimisticIsMute, joinError);
-  const micActive = !optimisticIsMute;
+  const callStatus = mapCallingState(callingState, joinError);
+  const status: AudioUiStatus =
+    callStatus === "joined" && isListening ? "listening" : callStatus;
+  const talkEnabled = callStatus === "joined";
+  const closedCaptions = useLessonClosedCaptions(talkEnabled);
 
-  async function handleToggleMic() {
+  async function interruptTeacher() {
+    if (!call) return;
     try {
-      await microphone.toggle();
+      await call.sendCustomEvent({ type: "lingua.push_to_talk" });
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  async function handleTalkStart() {
+    if (!talkEnabled) return;
+    talkingRef.current = true;
+    setIsListening(true);
+    try {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } catch {
+      // Haptics are optional on simulators and some devices.
+    }
+    try {
+      await interruptTeacher();
+      await microphone.enable();
+      if (!talkingRef.current) {
+        setIsListening(false);
+        await microphone.disable();
+      }
+    } catch (error) {
+      talkingRef.current = false;
+      setIsListening(false);
+      console.error(error);
+    }
+  }
+
+  async function handleTalkEnd() {
+    talkingRef.current = false;
+    setIsListening(false);
+    try {
+      await microphone.disable();
     } catch (error) {
       console.error(error);
     }
   }
 
   async function handleEndCall() {
+    talkingRef.current = false;
+    setIsListening(false);
+    try {
+      await microphone.disable();
+    } catch (error) {
+      console.error(error);
+    }
     if (call && call.state.callingState !== CallingState.LEFT) {
       await call.leave().catch((error) => console.error(error));
     }
@@ -404,14 +454,16 @@ function LessonCallSession({
       agentStatus={agentStatus}
       errorMessage={joinError}
       user={user}
-      participantCount={Math.max(participants.length, 1)}
-      micActive={micActive}
-      subtitlesActive={subtitlesActive}
-      isSpeakingWhileMuted={Boolean(isSpeakingWhileMuted)}
-      onToggleMic={() => {
-        void handleToggleMic();
+      isListening={isListening}
+      talkEnabled={talkEnabled}
+      isSpeakingWhileMuted={Boolean(isSpeakingWhileMuted) && !isListening}
+      closedCaptions={closedCaptions}
+      onTalkStart={() => {
+        void handleTalkStart();
       }}
-      onToggleSubtitles={() => setSubtitlesActive((value) => !value)}
+      onTalkEnd={() => {
+        void handleTalkEnd();
+      }}
       onEndCall={() => {
         void handleEndCall();
       }}
@@ -424,14 +476,13 @@ function LessonCallSession({
 
 function mapCallingState(
   callingState: CallingState,
-  isMuted: boolean,
   joinError: string | null,
 ): AudioUiStatus {
   if (joinError) return "error";
 
   switch (callingState) {
     case CallingState.JOINED:
-      return isMuted ? "muted" : "joined";
+      return "joined";
     case CallingState.JOINING:
     case CallingState.UNKNOWN:
     case CallingState.IDLE:
@@ -478,12 +529,12 @@ function LessonCallHost({
         agentStatus={agentStatus}
         errorMessage={error}
         user={user}
-        participantCount={1}
-        micActive
-        subtitlesActive={false}
+        isListening={false}
+        talkEnabled={false}
         isSpeakingWhileMuted={false}
-        onToggleMic={() => undefined}
-        onToggleSubtitles={() => undefined}
+        closedCaptions={[]}
+        onTalkStart={() => undefined}
+        onTalkEnd={() => undefined}
         onEndCall={onCompleteAndLeave}
         onBack={onCompleteAndLeave}
       />
@@ -544,12 +595,12 @@ export default function LessonScreen() {
         agentStatus="idle"
         errorMessage="Selected language does not match this lesson."
         user={userInfo}
-        participantCount={1}
-        micActive
-        subtitlesActive={false}
+        isListening={false}
+        talkEnabled={false}
         isSpeakingWhileMuted={false}
-        onToggleMic={() => undefined}
-        onToggleSubtitles={() => undefined}
+        closedCaptions={[]}
+        onTalkStart={() => undefined}
+        onTalkEnd={() => undefined}
         onEndCall={handleCompleteAndLeave}
         onBack={handleCompleteAndLeave}
       />
@@ -565,12 +616,12 @@ export default function LessonScreen() {
         agentStatus="idle"
         errorMessage={streamError}
         user={userInfo}
-        participantCount={1}
-        micActive
-        subtitlesActive={false}
+        isListening={false}
+        talkEnabled={false}
         isSpeakingWhileMuted={false}
-        onToggleMic={() => undefined}
-        onToggleSubtitles={() => undefined}
+        closedCaptions={[]}
+        onTalkStart={() => undefined}
+        onTalkEnd={() => undefined}
         onEndCall={handleCompleteAndLeave}
         onBack={handleCompleteAndLeave}
       />
@@ -667,31 +718,16 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-Medium",
     fontSize: 10,
   },
-  headerRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  headerIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#F3F4F6",
+  endCallBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: END_CALL_RED,
     alignItems: "center",
     justifyContent: "center",
   },
-  participantBadge: {
-    height: 28,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    backgroundColor: "#F3F4F6",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  participantCount: {
-    fontFamily: "Poppins-SemiBold",
-    fontSize: 13,
-    color: "#0D132B",
+  endCallIcon: {
+    transform: [{ rotate: "135deg" }],
   },
 
   teacherArea: {
@@ -773,20 +809,37 @@ const styles = StyleSheet.create({
   },
   speechTexts: {
     flex: 1,
-    marginRight: 12,
+  },
+  captionRow: {
+    marginBottom: 8,
+  },
+  captionRowLast: {
+    marginBottom: 0,
+  },
+  captionSpeaker: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 11,
+    marginBottom: 2,
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+  },
+  captionSpeakerTeacher: {
+    color: PRIMARY,
+  },
+  captionSpeakerUser: {
+    color: GREEN,
+  },
+  captionPlaceholder: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 14,
+    color: "#6B7280",
+    lineHeight: 20,
   },
   speechMain: {
     fontFamily: "Poppins-SemiBold",
     fontSize: 16,
     color: "#0D132B",
     lineHeight: 22,
-  },
-  speechSub: {
-    fontFamily: "Poppins-Regular",
-    fontSize: 14,
-    color: "#374151",
-    lineHeight: 20,
-    marginTop: 2,
   },
   speechTail: {
     position: "absolute",
@@ -839,38 +892,44 @@ const styles = StyleSheet.create({
     color: "#92400E",
   },
   controls: {
-    flexDirection: "row",
-    justifyContent: "space-around",
-    paddingVertical: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingTop: 20,
+    paddingBottom: 12,
     paddingHorizontal: 12,
     backgroundColor: "#ffffff",
     borderTopWidth: 1,
     borderTopColor: "#F3F4F6",
+    gap: 10,
   },
-  controlItem: {
-    alignItems: "center",
-    gap: 6,
-  },
-  controlCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+  micButton: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: PRIMARY,
     alignItems: "center",
     justifyContent: "center",
+    shadowColor: PRIMARY,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.28,
+    shadowRadius: 14,
+    elevation: 8,
   },
-  controlCircleDark: {
-    backgroundColor: DARK_BTN,
+  micButtonListening: {
+    backgroundColor: GREEN,
+    shadowColor: GREEN,
+    transform: [{ scale: 1.06 }],
   },
-  controlCircleInactive: {
+  micButtonDisabled: {
     backgroundColor: "#E5E7EB",
+    shadowOpacity: 0,
+    elevation: 0,
   },
-  controlCircleRed: {
-    backgroundColor: END_CALL_RED,
-  },
-  controlLabel: {
-    fontFamily: "Poppins-Regular",
-    fontSize: 11,
+  micLabel: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 13,
     color: "#6B7280",
+    textAlign: "center",
   },
   feedbackCard: {
     flexDirection: "row",

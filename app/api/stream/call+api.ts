@@ -103,7 +103,7 @@ export async function POST(request: Request) {
         settings_override: {
           audio: {
             default_device: "speaker",
-            mic_default_on: true,
+            mic_default_on: false,
             speaker_default_on: true,
           },
           video: {
@@ -114,9 +114,20 @@ export async function POST(request: Request) {
               height: 240,
             },
           },
+          transcription: {
+            mode: "available",
+            closed_caption_mode: "auto-on",
+            language: "auto",
+          },
         },
       },
     });
+
+    try {
+      await call.startClosedCaptions({ language: "auto" });
+    } catch (captionError) {
+      console.error("Failed to start closed captions:", captionError);
+    }
 
     return Response.json({
       callId,
