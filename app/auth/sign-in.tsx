@@ -185,8 +185,11 @@ export default function SignInScreen() {
             placeholder="alex@gmail.com"
             placeholderTextColor="#c4c9d4"
             keyboardType="email-address"
+            textContentType="emailAddress"
+            autoComplete="email"
             autoCapitalize="none"
             autoCorrect={false}
+            spellCheck={false}
             style={styles.textInput}
           />
         </View>
