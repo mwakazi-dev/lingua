@@ -2,6 +2,11 @@
 
 # dependencies
 node_modules/
+vision-agent/.venv/
+vision-agent/__pycache__/
+vision-agent/:memory:*
+**/__pycache__/
+*.py[cod]
 
 # Expo
 .expo/
@@ -26,19 +31,47 @@ npm-debug.*
 yarn-debug.*
 yarn-error.*
 
-# macOS
+# macOS / OS junk
 .DS_Store
+Thumbs.db
 *.pem
 
-# local env files
-.env*.local
+# local env and secrets
 .env
+.env.*
+!.env.example
+!**/.env.example
+*.local
+credentials.json
+**/secrets/
 
 # typescript
 *.tsbuildinfo
 
-app-example
+# coverage / test output
+coverage/
 
 # generated native folders
 /ios
 /android
+
+# local agent / editor tooling (do not publish)
+.agents/
+.claude/
+.cursor/
+.codex/
+.continue/
+.aider*
+AGENTS.md
+CLAUDE.md
+skills-lock.json
+prompts/
+prompt_material/
+*.cursor*
+TODO_AI.md
+PLAN_CURSOR.md
+
+# scratch / local dumps
+lingua-check*.png
+lingua-sim*.png
+/tmp/

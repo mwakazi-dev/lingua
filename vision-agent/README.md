@@ -1,60 +1,61 @@
-# Lingua — Vision Agent (AI Language Teacher)
+# Lingua Vision Agent (Luna)
 
-A real-time voice agent that acts as an AI language teacher named **Luna**. Built with [Vision Agents](https://visionagents.ai), OpenAI Realtime (`gpt-realtime-2`), and Stream Edge for WebRTC transport.
+Python service for Lingua's live AI language teacher. Luna joins a Stream Video call and speaks with OpenAI Realtime.
 
-Luna always speaks **English** and teaches the student's **selected target language** through English — matching the app's UX.
+Luna speaks English and teaches the learner's selected target language. Lesson title, goals, vocabulary, and phrases come from custom data on the Stream call (written by the Expo API when the lesson starts).
 
 ## Prerequisites
 
 - Python 3.10+
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) installed globally
+- [uv](https://docs.astral.sh/uv/)
+- Stream API key + secret (same values as the Expo app root `.env`)
+- OpenAI API key with Realtime access
 
 ## Setup
 
 ```bash
 cd vision-agent
-
-# Install dependencies
 uv sync
-
-# Configure keys
 cp .env.example .env
-# Fill in OPENAI_API_KEY (STREAM keys are already present)
 ```
 
-## Run locally (console / browser test)
+Edit `.env`:
+
+| Variable | Purpose |
+| --- | --- |
+| `STREAM_API_KEY` | Stream app key |
+| `STREAM_API_SECRET` | Stream app secret |
+| `OPENAI_API_KEY` | OpenAI Realtime key |
+
+In the **repo root** `.env`, set:
 
 ```bash
-uv run agent.py run
+VISION_AGENT_URL=http://localhost:8000
 ```
 
-The CLI prints a join link. Open it in your browser to talk to Luna directly.
-
-## Run as HTTP server
+## Run as HTTP server (used by the mobile app)
 
 ```bash
 uv run agent.py serve --host 0.0.0.0 --port 8000
 ```
 
-The server exposes:
-- `GET  /health` — liveness check
-- `POST /calls/{call_id}/sessions` — Expo API route uses this to spin up the agent
-- `DELETE /calls/{call_id}/sessions/{session_id}` — Expo API route uses this to stop the agent
+Endpoints used by Expo API routes:
 
-## Passing the target language
+- `GET /health`
+- `POST /calls/{call_id}/sessions` (start Luna on a call)
+- `DELETE /calls/{call_id}/sessions/{session_id}` (stop Luna)
 
-When the mobile app calls `join`, pass `target_language` in the request body:
+## Local console / browser test
 
-```json
-{ "target_language": "French" }
+```bash
+uv run agent.py run
 ```
 
-The agent reads it from `kwargs` in `create_agent`. Defaults to `Spanish` for local testing.
+The CLI prints a join link so you can talk to Luna without the mobile app.
 
-## Environment variables
+## How it connects to the app
 
-| Variable | Source |
-|---|---|
-| `STREAM_API_KEY` | Copied from parent `lingua/.env` |
-| `STREAM_API_SECRET` | Copied from parent `lingua/.env` |
-| `OPENAI_API_KEY` | Your OpenAI API key |
+1. Mobile app creates a Stream call via `POST /api/stream/call` (lesson context stored on the call).
+2. Learner joins that call from the device.
+3. Mobile app calls `POST /api/agent/start` with the `callId`.
+4. Expo forwards to this service, which joins the same call as user `lingua-teacher` (Luna).
